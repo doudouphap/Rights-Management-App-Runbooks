@@ -176,459 +176,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory is read in full before anything is written, so the Active Directory Web
   Services enumeration is not held open for the length of the import
   ([#73](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/73)).
-- **`Update-EntraUserHideMailbox`**, migrated from 1.0, with the same payload field, `user`,
-  as an Entra object id or a user principal name. It is the first runbook that connects to
-  Exchange Online. It hides the mailbox with `Set-Mailbox -HiddenFromAddressListsEnabled`.
-  1.0 set the user's `showInAddressList` to true through Graph instead, which Microsoft
-  documents as out of sync with Exchange, so it hid nothing. A mailbox already hidden
-  completes the job; a user without a mailbox, or one synchronised from on-premises AD,
-  fails it (`docs/DECISIONS.md` D16, D20). `Connect-RmaExchange` no longer needs
-  `-Organization`: left out, it reads the tenant's initial domain from Graph, so the
-  ServiceNow domain record needs no field for it (D20). Needs `User.Read.All`,
-  `Domain.Read.All`, `Exchange.ManageAsApp` and the Exchange Recipient Administrator role.
-  Not yet run end to end (#180). Module 2.6.0
-  ([#102](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/102)).
-- **`Request-RmaJobRetry`, for a job that is not ready yet.** A runbook body calls it for
-  a condition that clears on its own, and `Invoke-RmaQueueLoop` runs the body again after
-  each of its new `-RetryDelaySeconds`, 15, 30 and 60 by default, holding the claim. If the
-  body still asks after the last delay, the job fails with the reason and `Retried <n>
-  time(s) first.` Any other error fails the job at once, as before.
-  `Set-EntraUserAuthenticationPhoneMethod` uses it when Graph does not yet know a user
-  created seconds earlier: its authentication methods took tens of seconds on the test
-  tenant, and a job run within a second of the create was told by `Get-MgUser` that the
-  user did not exist. Before, that job failed and had to be queued again by hand. A record
-  naming a user who really does not exist now fails after the retries, with the same
-  reason (`docs/DECISIONS.md` D18). Module 2.4.0
-  ([#146](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/146)).
-- **`Remove-EntraAdministrativeUnit`**, migrated from 1.0, with the same payload field,
-  `organizationalunit`, which must be the administrative unit's Entra object id, as 1.0
-  already passed it to Graph; a display name or anything that could change the Graph
-  request path is refused. The unit is looked up and deleted by that id. The delete is a
-  soft delete, as in 1.0: on the test tenant the unit moved to deleted items, from which
-  Graph cannot purge an administrative unit early. Members are not touched and the unit
-  is deleted whether it has any or not, as in 1.0. A unit that does not exist now
-  completes the job with a warning instead of failing it (`docs/DECISIONS.md` D15).
-  Needs the `AdministrativeUnit.ReadWrite.All` application permission
-  ([#84](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/84)).
-- **`Remove-EntraGroup`**, migrated from 1.0. The payload's `group` must be the group's
-  Entra object id, as 1.0 already passed it to Graph; a display name or anything that
-  could change the Graph request path is refused. The group is looked up and deleted by
-  that id. The delete is a soft delete, as in 1.0: on the test tenant both a security
-  group and a Microsoft 365 group moved to Deleted groups. A group that does not exist
-  now completes the job with a warning instead of failing it (`docs/DECISIONS.md` D15);
-  a group synchronised from on-premises AD fails it before Graph is asked, naming
-  `Remove-ADGroup`. Needs the `Group.ReadWrite.All` application permission
-  ([#85](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/85)).
-- **`Set-EntraUserAuthenticationPhoneMethod`**, migrated from 1.0, with the same payload
-  (`useridforauth`, `mobile`) and the same phone type, mobile. The user is looked up by
-  user principal name or object id and its mobile method set by object id. A user without
-  one gets it, as in 1.0; a user whose mobile method holds another number now has it
-  changed in place, where 1.0 failed every job for a user who already had one; the same
-  number, in whatever spelling Graph accepts, completes the job unchanged. An empty number
-  fails the job, as in 1.0, and never removes the method. The number is never logged or
-  written into a failure reason. Needs `UserAuthenticationMethod.ReadWrite.All` and
-  `User.Read.All`
-  ([#89](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/89)).
-- **`Disable-RevokeSignInTokens`**, migrated from 1.0, for the `Revoke-SignInTokens`
-  command. Looks the Entra ID user up by user principal name or object id, then disables
-  the account and revokes its sign-in sessions by object id, in that order. A user who is
-  already disabled is not updated again and their sessions are revoked again, so a
-  repeated job completes; a user who does not exist fails the job with an actionable
-  message, where 1.0 passed Graph's error on. Needs `User.ReadWrite.All` and
-  `User.RevokeSessions.All`
-  ([#56](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/56)).
-- **`Disable-EntraUser`**, migrated from 1.0 on the `Create-EntraUser` pattern. The
-  payload's `user` must be an Entra object id or a user principal name, because
-  Microsoft.Graph does not escape `/` in the request path. A user who is already
-  disabled completes the job unchanged; a user who does not exist fails it with an
-  actionable message, and so does a user synchronised from on-premises AD, which only
-  `Disable-ADUser` can disable. Disabled by object id
-  ([#55](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/55)).
-- **`Remove-EntraUser`**, migrated from 1.0. The payload's `user` is an object id or a
-  user principal name, as before; the user is looked up and then deleted by its object id.
-  The delete is a soft delete, as in 1.0, so the user stays restorable from Deleted users
-  for 30 days. A user that does not exist now completes the job with a warning instead of
-  failing it (`docs/DECISIONS.md` D15). Needs the `User.ReadWrite.All` application
-  permission
-  ([#87](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/87)).
-- **`Enable-EntraUser`**, migrated from 1.0 on the `Create-EntraUser` pattern. The user is
-  named by user principal name or object id, looked up, checked to be the user asked
-  for, and enabled by object id. A user who is already enabled completes the job
-  unchanged; a user who does not exist fails it with an actionable message, as in 1.0.
-  Needs the Graph permission `User.EnableDisableAccount.All` with `User.Read.All`, or
-  `User.ReadWrite.All`
-  ([#58](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/58)).
-- **`Set-EntraUserPassword`**, migrated from 1.0 on the `Create-EntraUser` pattern, with
-  the secret handling of `Set-ADUserPassword`. The user is named by user principal name or
-  object id, looked up, checked to be the user asked for, and reset by object id. As in
-  1.0, `forceChangePasswordNextSignIn` is set from the payload's `mustChange` on every
-  reset, false when it is absent; `mustChange` must now be `true` or `false`. The password
-  goes from the payload into a `SecureString` and becomes text only inside the
-  `Update-MgUser` call. Microsoft.Graph puts the request body, password included, into
-  the error record it raises, so a refused reset fails the job with a new error that
-  carries only Graph's message. A user synchronised from on-premises AD fails the job
-  before the password is sent (`Set-ADUserPassword` is for that user), and so does a user
-  who does not exist. Needs `User-PasswordProfile.ReadWrite.All` with `User.Read.All`
-  ([#91](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/91)).
-- **`Remove-EntraGroupMember`**, migrated from 1.0. The payload's `group` is the group's
-  object id and `user` the member's object id or user principal name, as before; only a
-  user is removed, as in 1.0. Both are looked up, and the membership is removed by the two
-  object ids. When the user is not a direct member, or the group or the user does not
-  exist, the job now completes with a warning instead of failing (`docs/DECISIONS.md`
-  D15). Graph answers a non-member with the same `Request_ResourceNotFound` as a missing
-  group, or, seconds after the membership was removed, with a `Request_BadRequest` whose
-  message says the reference does not exist; both are read as *not a member*. Needs
-  `Group.ReadWrite.All` (or `GroupMember.ReadWrite.All`) and `User.Read.All`
-  ([#86](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/86)).
-- **`Create-EntraAUUserMember`**, migrated from 1.0, with the same payload: `ou` is the
-  administrative unit's object id and `user` the member's object id or user principal
-  name; only a user is added, as in 1.0. Both are looked up, and the user is added by the
-  two object ids. A user who is already a member now completes the job, where 1.0 failed
-  it with Graph's error; Graph answers that case with a `Request_BadRequest` whose message
-  reports a conflicting object, and only that message is read as *already a member*. An
-  administrative unit or a user that does not exist fails the job, as in 1.0, and so does
-  a unit with dynamic membership, before Graph is asked: Graph would refuse it with an
-  `Authorization_RequestDenied` that names no reason. Needs
-  `AdministrativeUnit.ReadWrite.All` and `User.Read.All`
-  ([#49](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/49)).
-- **`Remove-EntraAUUserMember`**, migrated from 1.0. The payload's `ou` is the
-  administrative unit's object id and `user` the member's object id or user principal
-  name, as before; only a user is removed, as in 1.0. Both are looked up, and the
-  membership is removed by the two object ids. When the user is not a member, or the
-  administrative unit or the user does not exist, the job now completes with a warning
-  instead of failing (`docs/DECISIONS.md` D15). On the test tenant Graph answers a
-  non-member, and a membership removed a moment before, with `Request_ResourceNotFound`;
-  the `Request_BadRequest` the group endpoint gives in that case is read the same way. A
-  unit with dynamic membership fails the job before Graph is asked, as in 1.0, because
-  Graph's own answer is a misleading *Insufficient privileges*. Needs
-  `AdministrativeUnit.ReadWrite.All` and `User.Read.All`
-  ([#83](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/83)).
-- **`Remove-EntraAUGroupMember`**, migrated from 1.0. The payload's `ou` is the
-  administrative unit's object id and `group` the group's, as 1.0 already passed them to
-  Graph; anything else is refused before Graph is asked. Both are looked up, and the
-  membership is removed by the two object ids. When the group is not a member, or the
-  unit or the group does not exist, the job now completes with a warning instead of
-  failing (`docs/DECISIONS.md` D15); the unit's endpoint answers every one of these with
-  `Request_ResourceNotFound`, immediately after a removal as well as later. A unit with
-  dynamic membership fails the job before Graph is asked, as in 1.0 and as in the two
-  user runbooks
-  ([#159](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/159)).
-  Needs `AdministrativeUnit.ReadWrite.All` and `Group.Read.All`
-  ([#82](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/82)).
-- **The `migrate-runbook` skill** in `.claude/skills/` writes down how a 1.0 runbook is
-  moved onto the shared module, as ten have been: which migrated runbook to copy, the
-  rules reviewers check, the tests, and an end-to-end test on the test environment.
-  Its scripts publish a runbook to the test Automation Account, queue a row, run a real
-  job and report what it did, and check the directory, reading every value from the
-  gitignored `rma-worker.local.json` (which gains `AutomationAccount` and
-  `LegacyRunbookPath`). Parallel agents each use a hand-made git worktree, a tunnel port
-  and a remote folder of their own
-  ([#137](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/137)).
-- **`Remove-ADOrganizationalUnit`**, migrated from 1.0, which cleared *Protect object from
-  accidental deletion* and then deleted. The service account is not allowed to change
-  permissions, so a protected OU now fails the job with a message saying an
-  administrator must remove the protection; an OU that is not empty fails too, and an OU
-  is never deleted as a tree. An OU that does not exist completes the job
-  (`docs/DECISIONS.md` D15). Needs the `OrganizationalUnits` delegation scope on the
-  parent
-  ([#80](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/80)).
-- **`Move-ADGroupToOrganizationalUnit`**, migrated from 1.0. A group already in the
-  target OU completes the job unchanged; a group or target OU that does not exist fails it
-  with an actionable message. Moved by objectGUID. Needs the `Groups` delegation scope on
-  both OUs
-  ([#76](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/76)).
-- **`Remove-ADGroupMember`**, migrated from 1.0. Membership is read from the user's
-  `memberOf`, never by listing the group's members, which can number hundreds of
-  thousands. A user who is not a member, or a group or user that does not exist,
-  completes the job (`docs/DECISIONS.md` D15); 1.0 failed it. Needs the `Groups`
-  delegation scope on the group's OU
-  ([#79](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/79)).
-- **`Remove-ADGroup`**, migrated from 1.0 on the `Remove-ADUser` pattern: deleted by the
-  objectGUID it looked up, and a group that does not exist completes the job with a
-  Warning (`docs/DECISIONS.md` D15). Needs the `Groups` delegation scope
-  ([#78](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/78)).
-- **`Remove-ADUser`**, migrated from 1.0 on the `Unlock-ADUser` pattern. It deletes by the
-  objectGUID it looked up in the same job. A user who does not exist completes the job
-  with a Warning instead of failing it as 1.0 did, so a repeated execution of a delete
-  that succeeded is not reported as a failure (`docs/DECISIONS.md` D15). Needs the
-  `Users` delegation scope
-  ([#81](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/81)).
-- **`Set-ADUserPassword`**, migrated from 1.0 on the `Unlock-ADUser` pattern. The new
-  password goes from the payload into a SecureString and is never logged or put into a
-  message; tests check both. `mustChange` and `unlock` must be true or false, as JSON
-  booleans or text, and anything else fails the job before the directory is touched. A
-  refused password fails the job with the directory's reason and nothing after it runs.
-  Needs the `Users` delegation scope
-  ([#88](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/88)).
-- **`Disable-ADUser`**, migrated from 1.0 on the `Unlock-ADUser` pattern. A user who is
-  already disabled completes the job unchanged. Needs the `Users` delegation scope
-  ([#54](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/54)).
-- **`Enable-ADUser`**, migrated from 1.0 on the `Unlock-ADUser` pattern. A user who is
-  already enabled completes the job unchanged; an account the domain will not enable
-  fails with the directory's reason. Needs the `Users` delegation scope. The tests'
-  AST helper moved to `tests/Helpers/RunbookBody.ps1`, shared by the AD runbook tests
-  ([#57](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/57)).
-- **`scripts/Grant-RmaAdDelegation.ps1` delegates the AD service account's rights**, and
-  `docs/INSTALLATION.md` step 6a says which runbook needs which. A member of Domain Users
-  can read the directory but every AD runbook that writes failed with *Access is denied*;
-  nothing said what to grant. The script grants three scopes (`Users`, `Groups`,
-  `OrganizationalUnits`) as inherited permissions on the managed OUs with dsacls, never
-  full control or Write Permissions, and returns each grant so `-WhatIf` shows exactly what
-  it would write. `Test-RmaHealth` does not check the delegation, and the docs say so
-  ([#123](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/123)).
-- **`Unlock-ADUser`, the first Active Directory runbook migrated from 1.0** and the reference
-  for the rest: the service account's password from Key Vault once before the loop,
-  `-Server` and `-Credential` on every AD cmdlet, payload fields read so that a missing one
-  fails with its name under StrictMode. Unlocking a user who is not locked out completes
-  the job without change. Its tests take the body from the runbook's AST, so they run
-  where the `ActiveDirectory` module does not
-  ([#93](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/93)).
-- **Graph and Exchange Online sessions are renewed during a run.** `Connect-MgGraph` and
-  `Connect-ExchangeOnline` keep the federated token they are given and cannot renew it,
-  so a run that outlived the token (`MaxMinutes` allows 170, an import runs for hours)
-  failed part-way through. `Connect-RmaGraph` and `Connect-RmaExchange` now register the
-  connection with the token's expiry, read from its `exp` claim, and the new public
-  `Update-RmaConnection` reconnects, with a newly minted token, any session within
-  `MinimumValidityMinutes` (15) of expiry; an Exchange session is closed before the new
-  one opens. `Invoke-RmaQueueLoop` calls it before every job, so runbooks need no change.
-  A single job that runs for longer than a token lives calls it between pages. Both
-  connect functions take `-Force` to bypass the token cache
-  ([#30](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/30)).
-  Module 2.2.0.
-- **All work is tracked as a GitHub issue with one owner, on the RMA 2.0 project board.**
-  `docs/CONTRIBUTING.md` (*Tracking work*) describes the process: the board's columns,
-  what each priority means, branch names and `Closes #<n>`. `CLAUDE.md` binds every Claude
-  Code session to it, and the new `track-work` skill in `.claude/skills/` gives the exact
-  `gh` commands. A pull request template asks for the issue it closes.
-- **Long jobs renew their claim, so the watchdog no longer requeues them while they run.**
-  The watchdog requeues any job whose `claimed_at` is older than `StaleAfterMinutes` (30
-  by default). A full directory import at the 500,000-user scale runs for hours, and
-  would have been requeued and started a second time by another worker. `Invoke-RmaQueueLoop`
-  now runs a background thread that renews the current job's claim every
-  `HeartbeatMinutes` (new parameter, 5 by default) through the new public function
-  `Update-RmaJobHeartbeat`. A thread, because one blocking call such as `Get-ADUser -Filter *`
-  can outlast the threshold by itself. The renewal is filtered on `status=2` and this
-  worker's id and checked against the record returned, which is meant to stop it extending
-  a job that has finished or passed to another worker; on an instance that ignores the
-  filter it does not (see *Known issues*). A job that ends within one interval is never
-  renewed, and a run that finds the queue empty never starts the thread. When a job ends,
-  a lost claim is logged as Error, failed renewals as Warning, and a thread that could not
-  start as Error when the job starts. Like the claim, this needs the `worker_id` and
-  `claimed_at` columns in ServiceNow.
-- **`Test-RmaHealth` sends its result to the ServiceNow application**, which displays it
-  on the domain. The result is JSON, sent with `PATCH` to
-  `/api/x_autps_active_dir/domain/{DomainId}/health` whether the checks passed or failed.
-  `checked_at` is UTC `yyyy-MM-dd HH:mm:ss`, the lesson from `claimed_at`; each check's
-  detail is capped at 4000 characters; the body names `charset=utf-8`, because PowerShell
-  before 7.4 sends a string body as ISO-8859-1. A result that could not be sent fails the
-  job even when every check passed, so the Automation job's status says whether the
-  ServiceNow view is current. `PATCH` was found by trial on a test instance: `POST`, `PUT`
-  and `GET` answer 405. The shape is in `docs/ARCHITECTURE.md`, *The health result*.
-- `HANDOVER.md` and `docs/DECISIONS.md`: the state of the work, what is blocked on whom,
-  and the decisions behind the design that were not written down anywhere in the
-  repository.
-- The `test-on-hybrid-worker` skill in `.claude/skills/` tells an AI agent how to use
-  `scripts/Invoke-RmaWorkerRun.ps1`: the prerequisites in the order they fail, what it
-  must not do, how to read a run and the traps found so far. `CLAUDE.md` points to it.
-  `docs/CONTRIBUTING.md` now spells out what Bastion needs: Standard or Premium, native
-  client support, Reader on the VM, NIC and Bastion, and port 22 from
-  `AzureBastionSubnet`.
-- `scripts/Invoke-RmaWorkerRun.ps1` runs a runbook, or a script block, from the working
-  tree on a test Hybrid Worker. The connection is PowerShell SSH remoting through an Azure
-  Bastion tunnel. The module under test is loaded beside the installed one, not over it.
-  `docs/CONTRIBUTING.md` describes the one-time setup and what such a run does not prove.
-  Its connection details and runbook parameters live in a gitignored
-  `rma-worker.local.json`, and `rma-worker.example.json` shows the shape.
 
-### Fixed
-- **Entra ID runbooks no longer take an object Graph has not replicated yet for one that
-  does not exist.** A job queued straight after the create could be told by Graph that a
-  user created within the same second did not exist. `Disable-EntraUser`,
-  `Enable-EntraUser`, `Disable-RevokeSignInTokens`, `Set-EntraUserPassword` and
-  `Create-EntraAUUserMember` now ask for a retry (`Request-RmaJobRetry`) and fail with the
-  same reason only once the retries are used. `Remove-EntraUser`, `Remove-EntraGroup`,
-  `Remove-EntraAdministrativeUnit` and the three membership removals completed such a job
-  with D15's *not found* Warning and deleted nothing. They now complete at once only when
-  the object id is in deleted items, through the new `Test-RmaDeletedDirectoryObject`.
-  Otherwise they retry, and complete with the Warning once the retries are used, through
-  the new `Request-RmaJobRetry -CompleteWhenExhausted`. So that a cause that does not clear
-  does not make every job wait, `Invoke-RmaQueueLoop` turns retrying off for the rest of
-  the run once the new `-MaxRetryExhaustedJobs` jobs in a row, 3 by default, have used up
-  their retries (`docs/DECISIONS.md` D19). Module 2.5.0
-  ([#173](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/173)).
-- **Every log record of a queue run names the command, the runbook's own records
-  included.** `Write-RmaLog` fills `runbook` from the file that logged, and in an
-  Automation job a runbook runs from a temporary file named by a GUID, so the records a
-  runbook body logged could not be told apart by runbook. A new `command` field carries
-  the queue command `Invoke-RmaQueueLoop` is running, from `Queue loop started` to `Queue
-  loop finished`, and is empty outside the loop. `runbook` is unchanged. Module 2.2.1
-  ([#124](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/124)).
-- **The `migrate-runbook` skill's `Start-RmaTestJob.ps1` returns the records of failed
-  rows.** Automation stores the error stream as PowerShell's formatted error view, one
-  line per stream entry, with the JSON record wrapped onto continuation lines, so every
-  `Job failed` record failed to parse and was dropped without a word: `Errors` was always
-  empty. The new `ConvertFrom-RmaJobStream.ps1` puts each record back together from the
-  error stream before parsing it
-  ([#147](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/147)).
-- **`Create-EntraUser` fails with its own message when the tenant has no default domain.**
-  The lookup read `.Id` off a pipeline that could be empty, which under StrictMode threw
-  *The property 'Id' cannot be found on this object* before the runbook's *No default
-  verified domain found in the tenant.* could be reached. The lookup also stops on a Graph
-  error now, so an access denied fails with Graph's reason instead of reading as no
-  default domain
-  ([#156](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/156)).
-- **`Create-EntraUser` fails with Graph's reason when the create is refused.** `New-MgUser`
-  was called without `-ErrorAction Stop`, and the runbook's preference does not reach the
-  Graph cmdlets, so a user Graph refused, for a password that did not meet the complexity
-  requirements for example, was a non-terminating error and the job failed on the next
-  line with *The property 'Id' cannot be found on this object*. The call now stops on the
-  error, and the job fails with Graph's message alone: the SDK puts the request body,
-  initial password included, into the error record's `TargetObject`, so that record is
-  not rethrown, as `Set-EntraUserPassword` already does for `Update-MgUser`
-  ([#157](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/157)).
-- **`Create-EntraUser`'s existence check no longer reads every Graph error as "no such
-  user".** It looked the user principal name up with `-ErrorAction SilentlyContinue`, so
-  throttling, an access denied or an expired token discarded the error and the runbook
-  went on to create the user, failing later with a less useful reason or racing a user
-  that did exist. A filter returns an empty result when nothing matches and does not throw
-  for not-found, so the lookup now uses `-ErrorAction Stop`, and any error fails the job
-  with Graph's own reason before anything is created. An empty result creates the user
-  and an existing one completes the job, as before
-  ([#144](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/144)).
-- **`Disable-RevokeSignInTokens` revokes a synchronised user's sessions, then fails the
-  job.** It asked Graph to disable every enabled user, including one synchronised from
-  on-premises AD, whose account is mastered there; when that failed, the job failed
-  before the revoke and the user kept their sessions. The lookup now reads
-  `onPremisesSyncEnabled`. A cloud-only user is disabled and then revoked, as before. A
-  synchronised, enabled user has their sessions revoked, and the job then fails saying
-  that the sessions were revoked but the account was not disabled, naming
-  `Disable-ADUser`; a synchronised user already disabled has their sessions revoked and
-  the job completes. A revoke that fails still fails the job with Graph's error (`docs/DECISIONS.md` D17,
-  [#141](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/141)).
-- **`Create-EntraUser` no longer fails when an optional payload field is absent.** It read
-  its fifteen payload fields as `$p.city` and so on, and under `Set-StrictMode -Version
-  Latest` a payload without one of them failed the job with a property-not-found naming no
-  ServiceNow field, although the optional ones are meant to be skipped. Every field is now
-  read through `PSObject.Properties`: an absent optional field is left out of the new user,
-  as an empty one already was, and an absent `usersysid` is written back as null, as 1.0
-  did. A missing or invalid `username` or `password` fails the job with *Payload field 'x'
-  ... Correct the ServiceNow record.* before Graph is asked anything, where the default
-  domain used to be read first; a password with a control character is refused as well.
-  The password goes from the payload into a `SecureString` and is text only inside the
-  `New-MgUser` call, as in `Set-EntraUserPassword`
-  ([#121](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/121)).
-- **The AD service account could not delete or move anything in an OU holding a protected
-  OU.** `Grant-RmaAdDelegation.ps1` granted deletion only as *Delete child* on the OU, and
-  protecting an OU from accidental deletion adds *Deny Everyone: Delete child* to its
-  parent, which wins. Every scope now also grants *Delete* on its objects, which Active
-  Directory accepts instead. Protected objects stay undeletable. An installation that ran
-  the script before should run it again with the same arguments; it only adds
-  ([#131](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/131)).
-- **Log redaction matches secret-like names by pattern, and scans text.** It used an
-  exact list of property names, so `access_token`, `client_secret` and `adPassword` were
-  logged in clear, and `Write-RmaLog`'s `-Message` was never redacted. A name is now
-  redacted when, ignoring case and `_ - .`, it contains `password`, `secret`, `token`,
-  `credential`, `apikey` and the like; and every string, the message included, is
-  scanned for `Bearer`/`Basic` credentials, JWTs, `key=value` and `"key":"value"`
-  secrets, and SAS signatures. Enums, `DateTimeOffset` and other value types are logged
-  as values rather than as their properties. None of the field names the module logs
-  today is affected
-  ([#29](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/29)).
-  Module 2.1.2.
-- **`RmaAvoidUnredactedObjectLogging` now catches `$ParameterObject`**, the name under which
-  the library this repository replaces logged a password, and which the rule was written
-  against. Its pattern said `Parameters`. It also flags a suspect variable passed to
-  `Write-RmaLog` whole, as `-Data` or as a value inside the `-Data` hashtable: that
-  redaction knows only property names. `$MaxJobs` and `$jobId` are excepted from the
-  `Job` match
-  ([#28](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/28)).
-- **`Invoke-RmaRestMethod` retries again, which it had never done.** Its retry branch read
-  the response's headers into `$headers`, the same variable as its `-Headers` parameter,
-  because PowerShell names are case-insensitive. An HTTP 408, 429 or 5xx therefore failed
-  with `Cannot convert "System.Object[]" ... to type "System.Collections.Hashtable"`
-  instead of being retried, losing the status and the service's message, and a transport
-  failure was retried without `Authorization` and came back as a 401. Every ServiceNow
-  call, Key Vault read and federated token exchange goes through the function. `Retry-After`
-  is now read from the real response, as seconds or as an HTTP date, and jitter only ever
-  lengthens it. The old tests threw a fake response without headers; the new ones use a
-  real `HttpResponseMessage`
-  ([#24](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/24)).
-  Module 2.1.1, which replaces the unpublished 2.1.0.
-- **The watchdog threw the first time it found a stranded job.** `Invoke-RmaQueueWatchdog`
-  read the previous worker id with `Get-RmaProperty`, which is private to the module and
-  not visible to a runbook. A scan that found nothing never reached the call, and no test
-  ran the runbook. Found on a test worker; the watchdog now requeues a stale job, leaves a
-  fresh one alone, and the queue loop runs the requeued job again. A new test reads every
-  runbook's AST and fails on any call to an `Rma` function the module does not export.
-- **`claimed_at` was stored as midnight, so the heartbeat renewed nothing and the watchdog
-  would have requeued every running job.** The claim and the heartbeat wrote it as ISO 8601
-  (`2026-09-30T12:24:25.8533277Z`). The Table API does not reject that for a Date/Time
-  field: it keeps the date and stores `00:00:00`. Found on a real instance, where three
-  successful renewals left the value unchanged. From half past midnight UTC every job in
-  progress would have looked older than `StaleAfterMinutes`. Both now write the internal
-  format, UTC `yyyy-MM-dd HH:mm:ss`, through the new private `Get-RmaGlideDateTime`.
-- **Every job on a worker had the same worker id, so the claim could not tell two
-  concurrent jobs apart.** `Get-RmaWorkerId` combined the machine name with the job id from
-  `$PSPrivateMetadata`, and fell back to `local`. A Hybrid Worker job on a runtime
-  environment (PowerShell 7.x) has no such variable; the environment variable of that name
-  holds the literal text `System.Collections.Hashtable`. Every real job was therefore
-  `<machine>/local`, found by running one in Azure Automation. Two jobs running at once on
-  one worker would both read back their own id after the claim, both believe they had won,
-  and both run the job; the heartbeat's worker filter was equally blind. The id now uses the
-  job id where it exists, then `AUTOMATION_ASSET_SANDBOX_ID`, which is unique per job, then
-  the process id and start time. It never falls back to a shared constant.
+## [2.6.0] - 2026-10-15
 
 ### Changed
-- **A pull request merges into `main` only once CI is green.** The `main` ruleset now
-  requires *Static analysis*, *Module contract* and *Unit tests*, as reported by GitHub
-  Actions. Repository admins can bypass them on a pull request for an emergency, and the
-  bypass is logged. Before, passing CI was a convention
-  ([#32](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/32)).
-- **`HANDOVER.md` says where the material kept outside this repository is:** the private
-  `Rights-Management-App-Internal` repository in the same GitHub organization, which
-  points on to the 1.0 runbooks in Azure DevOps
-  ([#115](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/115)).
-- **The provisioning docs are checked against a real run.** Both steps were run through
-  Run Command on a fresh Windows Server 2025 VM, as `docs/INSTALLATION.md` shows them, and
-  work. Its note that the routes were untested is gone, and it names the two warnings that
-  are expected. `docs/AZURE-RESOURCES.md` now lists the hosts the run resolved: GitHub
-  downloads come from `release-assets.githubusercontent.com`, no longer
-  `objects.githubusercontent.com`; the gallery serves packages from
-  `cdn.powershellgallery.com`; and PowerShell 7.6.5 ships with the NuGet provider, so its
-  bootstrap host is not needed
-  ([#33](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/33)).
-- **`Invoke-RmaRestMethod` no longer waits out a long `Retry-After`.** A throttle that asks
-  for more than the new `-MaxRetryAfterSeconds`, 120 by default, fails the request at once
-  with the status and the delay asked for. The wait had no upper bound, so a `Retry-After:
-  3600` held the job, and the run, for an hour, past the run's `MaxMinutes`. A shorter
-  `Retry-After` is waited out as before. Module 2.3.0
-  ([#117](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/117)).
-- The runbooks require `RMA.Runbooks` 2.1.0. Install it on every Hybrid Worker before
-  republishing them.
-- `StaleAfterMinutes` is now measured against the heartbeat interval, not against the
-  longest job. `docs/INSTALLATION.md` and the watchdog's help say to keep it at three
-  heartbeats or more; the defaults leave six.
-- The README's runbook example no longer passes `-DomainId` to `Test-RmaPrerequisite`,
-  which has not taken it since 2.0.0.
-- The documentation was checked against the code before a change of maintainer. It no
-  longer describes the job claim as atomic, documents the heartbeat, the worker id and the
-  watchdog's parameters, and corrects the worker provisioning route, the roles each
-  installation step needs, the Key Vault network setting and the release example, which
-  installed 1.0.0.
-- `[2.0.1]` now has its own section. Its fixes were left under *Unreleased* when it was
-  tagged, so they read as new in 2.1.0.
+- docs: bring HANDOVER's state of the work up to 2.5.0 by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/177
+- docs: say how to clean up a test administrative unit by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/178
+- docs: say that main now requires green CI by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/179
+- feat: migrate Update-EntraUserHideMailbox, hiding through Exchange by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/181
 
-### Known issues
-- **The job claim is not atomic on the instance it was tested on.** On 2026-09-30 a
-  ServiceNow test instance ignored `sysparm_query` on a single-record Table API `PATCH`:
-  `Request-RmaJobClaim` won a Completed row and a row held by another worker. Two
-  executions that read the same Pending row can both run it, and the heartbeat's renewal
-  and the watchdog's requeue rely on the same filter. The fix is a server-side
-  compare-and-set in the ServiceNow application, behind the same function signature.
-- Every `Test-RmaHealth` job fails at its last step, because the ServiceNow health
-  endpoint answers HTTP 500
-  ([#23](https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/issues/23)).
+## [2.5.0] - 2026-10-15
 
+### Changed
+- feat: migrate Unlock-ADUser, the reference Active Directory runbook by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/122
+- docs: delegate the AD service account's rights, and say which runbook needs which by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/125
+- feat: migrate Enable-ADUser by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/126
+- feat: migrate Disable-ADUser by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/127
+- feat: migrate Remove-ADUser by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/128
+- feat: migrate Set-ADUserPassword by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/129
+- fix: grant Delete on the delegated objects, not only Delete Child on their OU by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/132
+- feat: migrate Remove-ADGroup by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/133
+- feat: migrate Remove-ADGroupMember by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/134
+- feat: migrate Move-ADGroupToOrganizationalUnit by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/135
+- feat: migrate Remove-ADOrganizationalUnit by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/136
+- docs: write the runbook migration procedure down as the migrate-runbook skill by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/138
+- feat: migrate Disable-RevokeSignInTokens by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/139
+- feat: migrate Disable-EntraUser by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/140
+- feat: migrate Remove-EntraUser by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/142
+- feat: migrate Enable-EntraUser by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/143
+- feat: migrate Remove-EntraGroup by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/145
+- feat: migrate Set-EntraUserAuthenticationPhoneMethod by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/148
+- feat: migrate Set-EntraUserPassword by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/149
+- feat: migrate Remove-EntraGroupMember by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/150
+- feat: migrate Create-EntraAUUserMember by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/151
+- feat: migrate Remove-EntraAdministrativeUnit by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/152
+- feat: migrate Remove-EntraAUUserMember by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/153
+- feat: migrate Remove-EntraAUGroupMember by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/154
+- fix: read Create-EntraUser's payload fields without StrictMode errors by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/158
+- fix: refuse a dynamic administrative unit in Remove-EntraAUGroupMember by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/160
+- docs: record that Entra ID runbooks refuse objects synced from AD (D16) by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/162
+- fix: revoke a synced user's sessions before failing Revoke-SignInTokens by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/163
+- fix: fail Create-EntraUser with Graph's reason when the create is refused by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/164
+- fix: let Create-EntraUser's existence check fail on Graph errors by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/165
+- fix: give Create-EntraUser's own message when there is no default domain by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/166
+- fix: return failed rows' records from Start-RmaTestJob by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/167
+- fix: name the queue command on every log record of a run by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/168
+- fix: fail a request at once when Retry-After asks for too long by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/169
+- docs: record the provisioning route and hosts from a real run by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/171
+- docs: point HANDOVER at where the internal material is kept by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/172
+- feat: let a runbook body ask for a job to be run again shortly by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/174
+- fix: retry Entra objects Graph has not replicated yet before giving up by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/175
+
+## [2.2.0] - 2026-10-12
+
+### Changed
+- fix: renew Graph and Exchange sessions before their tokens expire by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/120
+
+## [2.1.2] - 2026-10-12
+
+### Changed
+- fix: catch $ParameterObject and whole payloads passed to Write-RmaLog by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/118
+- fix: redact secret-like names by pattern and secrets inside log text by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/119
+
+## [2.1.1] - 2026-10-12
+
+### Changed
+- feat: run a working-tree runbook on a test Hybrid Worker without a push by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/19
+- docs: teach agents to test on a Hybrid Worker, and what Bastion needs by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/20
+- Renew a running job's claim, and give each execution its own worker id by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/21
+- Stop the watchdog calling a private module function by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/22
+- feat: send the health check result to ServiceNow by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/25
+- docs: check the documentation against the code before a handover by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/26
+- docs: point the handover at the RMA 2.0 project board by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/37
+- docs: track all work as an issue with an owner, on the project board by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/39
+- docs: record the naming standard for the ServiceNow REST resources by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/104
+- docs: track ServiceNow blockers with Blocked by relations by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/114
+- fix: retry in Invoke-RmaRestMethod with the caller's own headers by @daoradmin in https://github.com/Mjolner-ServiceNow/Rights-Management-App-Runbooks/pull/116
 ## [2.0.1] - 2026-09-24
 
 ### Fixed
